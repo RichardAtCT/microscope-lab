@@ -1,0 +1,822 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Microscope Lab</title>
+<style>
+  :root { --bg:#10141a; --panel:#1b222c; --line:#2c3644; --text:#e8edf3; --dim:#93a1b3; --accent:#ffb627; --go:#3ccf7a; --stop:#ff5d5d; --blue:#5aa9ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.4 system-ui, -apple-system, sans-serif; }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:12px 20px; background:var(--panel); border-bottom:1px solid var(--line); }
+  h1 { font-size:22px; margin:0 auto 0 0; }
+  h2 { font-size:18px; margin:28px 0 12px; color:var(--dim); font-weight:600; }
+  main { max-width:1400px; margin:0 auto; padding:16px 20px 60px; }
+  button, select, input { font:inherit; color:var(--text); background:#263140; border:1px solid var(--line); border-radius:10px; padding:8px 14px; }
+  button { cursor:pointer; }
+  button:hover:not(:disabled) { filter:brightness(1.2); }
+  button:disabled { opacity:.5; cursor:default; }
+  button.on { background:var(--blue); border-color:var(--blue); color:#06121f; }
+  input:focus, select:focus, button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .hint { color:var(--dim); font-size:14px; }
+
+  #stage { position:relative; background:#000; border-radius:16px; overflow:hidden; aspect-ratio:16/9; max-height:68vh; margin:0 auto; }
+  #video { width:100%; height:100%; object-fit:contain; display:block; }
+  #overlay { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+  #overlay.clickable { pointer-events:auto; cursor:crosshair; }
+  #flash { position:absolute; inset:0; background:#fff; opacity:0; pointer-events:none; transition:opacity .4s; }
+  #flash.on { opacity:.8; transition:none; }
+  #msg { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; padding:20px; font-size:20px; color:var(--dim); white-space:pre-line; }
+  #tlBadge { position:absolute; top:14px; left:14px; background:rgba(255,93,93,.9); color:#fff; padding:6px 12px; border-radius:20px; font-weight:600; display:none; }
+  #focusMeter { position:absolute; top:14px; right:14px; width:240px; background:rgba(16,20,26,.85); border-radius:12px; padding:10px 12px; display:none; }
+  #focusMeter .bar { position:relative; height:16px; border-radius:8px; background:#2c3644; overflow:hidden; margin-top:6px; }
+  #focusMeter .fill { position:absolute; inset:0 auto 0 0; width:0; background:var(--stop); transition:width .12s, background .2s; }
+  #focusMeter .peak { position:absolute; top:-2px; bottom:-2px; width:3px; background:#fff; left:100%; margin-left:-3px; }
+  #focusText { font-weight:700; }
+
+  #controls { display:flex; flex-wrap:wrap; gap:16px; align-items:center; justify-content:center; margin:16px 0 0; }
+  #name { width:260px; font-size:18px; padding:12px 14px; }
+  #snap { font-size:24px; font-weight:700; padding:14px 34px; background:var(--accent); color:#1a1200; border:none; border-radius:14px; }
+  kbd { font-size:13px; padding:2px 6px; border-radius:5px; background:rgba(0,0,0,.15); margin-left:6px; font-weight:500; }
+  .box { display:flex; gap:8px; align-items:center; flex-wrap:wrap; background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:8px 12px; }
+  #every { width:70px; }
+  #tlBtn.running { background:var(--stop); border-color:var(--stop); color:#fff; }
+  #tools { display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:center; margin-top:12px; }
+  #toolInfo { flex-basis:100%; text-align:center; min-height:22px; }
+  #calBox { display:none; }
+  #calMm { width:80px; }
+
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:14px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .card img { width:100%; aspect-ratio:16/9; object-fit:cover; display:block; cursor:zoom-in; background:#000; }
+  .card .meta { padding:8px 10px; }
+  .card .title { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .card .row { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
+  .card .row button, .card .row select { padding:5px 10px; font-size:14px; }
+  .empty { color:var(--dim); }
+
+  details > summary { cursor:pointer; list-style:none; }
+  details > summary::-webkit-details-marker { display:none; }
+  details > summary h2::before { content:'▸ '; }
+  details[open] > summary h2::before { content:'▾ '; }
+  #expHead { display:flex; align-items:center; gap:12px; }
+  #expHead h2 { margin-right:auto; }
+  .exp { padding:12px 14px; cursor:pointer; }
+  .exp .emoji { font-size:28px; }
+  .exp .title { margin-top:4px; }
+  .exp .tag { font-size:12px; color:var(--dim); text-transform:uppercase; letter-spacing:.05em; }
+  .exp.picked { border-color:var(--accent); box-shadow:0 0 0 2px var(--accent); }
+  #expDetail { display:none; margin-top:14px; background:var(--panel); border:1px solid var(--accent); border-radius:14px; padding:16px 20px; }
+  #expDetail h3 { margin:0 0 8px; font-size:20px; }
+  #expDetail ol { margin:8px 0; padding-left:22px; }
+  #expDetail .q { background:#263140; border-radius:10px; padding:10px 12px; margin-top:10px; }
+
+  dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:16px; padding:16px; max-width:92vw; }
+  dialog::backdrop { background:rgba(0,0,0,.75); }
+  dialog img { max-width:88vw; max-height:72vh; display:block; border-radius:10px; }
+  dialog .row { display:flex; gap:10px; margin-top:12px; align-items:center; flex-wrap:wrap; }
+  dialog input { flex:1; min-width:200px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🔬 Microscope Lab</h1>
+  <label class="hint">Camera <select id="camera"></select></label>
+  <button id="importBtn" title="Switch the microscope to USB mode first">📥 Import from microscope</button>
+  <input id="importInput" type="file" accept="image/*" multiple hidden>
+  <button id="folderBtn">📁 Choose save folder</button>
+  <span id="folderName" class="hint"></span>
+</header>
+
+<main>
+  <section id="stage">
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="overlay"></canvas>
+    <div id="flash"></div>
+    <div id="tlBadge"></div>
+    <div id="focusMeter">
+      <div><span id="focusText">Turn the focus wheel</span></div>
+      <div class="bar"><div class="fill" id="focusFill"></div><div class="peak" id="focusPeak"></div></div>
+      <div class="hint" id="focusHint">The white line marks the sharpest so far.</div>
+    </div>
+    <div id="msg">Starting the microscope…</div>
+  </section>
+
+  <section id="controls">
+    <input id="name" placeholder="What is it? e.g. salt" maxlength="60" autocomplete="off">
+    <button id="snap">📸 Snap<kbd>space</kbd></button>
+    <div class="box">
+      ⏱ Time-lapse every
+      <input id="every" type="number" min="1" value="10">
+      <select id="unit"><option value="1">seconds</option><option value="60">minutes</option></select>
+      <button id="tlBtn">▶ Start</button>
+    </div>
+  </section>
+
+  <section id="tools">
+    <button id="focusBtn">🎯 Focus helper</button>
+    <button id="calBtn">📏 Calibrate with a ruler</button>
+    <button id="measureBtn">📐 Measure</button>
+    <label class="box hint"><input type="checkbox" id="scaleChk" checked> Scale bar on screen and photos</label>
+    <div class="box" id="calBox">
+      The two points are <input id="calMm" type="number" min="0.01" step="any" value="1"> mm apart
+      <button id="calSave">Save</button><button id="calCancel">Cancel</button>
+    </div>
+    <div id="toolInfo" class="hint"></div>
+  </section>
+
+  <details id="expSection" open>
+    <summary><div id="expHead"><h2>🧪 Experiment ideas</h2><button id="surprise" type="button">🎲 Surprise me</button></div></summary>
+    <div id="experiments" class="grid"></div>
+    <div id="expDetail"></div>
+  </details>
+
+  <h2>Photos</h2>
+  <div id="gallery" class="grid"></div>
+
+  <h2>Time-lapses</h2>
+  <div id="sessions" class="grid"></div>
+</main>
+
+<dialog id="viewer">
+  <img id="viewImg" alt="">
+  <div class="row">
+    <input id="viewName" placeholder="Name this photo" maxlength="60">
+    <span id="viewTime" class="hint"></span>
+    <button id="viewDownload">⬇ Download</button>
+    <button id="viewDelete">🗑 Delete</button>
+    <button id="viewClose">Close</button>
+  </div>
+</dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+const video = $('video');
+const pad = n => String(n).padStart(2, '0');
+const stamp = t => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}`; };
+const slug = s => (s || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const BUILT_IN = /facetime|built-in|iphone|desk view|continuity/i;
+
+/* ================= Experiments ================= */
+const EXPERIMENTS = [
+  { emoji:'🧂', title:'Salt vs sugar', tag:'Easy', name:'salt-vs-sugar',
+    need:'A pinch of salt, a pinch of sugar, a dark plate.',
+    steps:['Put a few grains of salt on the dark plate and snap a photo.','Do the same with sugar.','Put the photos side by side.'],
+    q:'Salt grains are tiny cubes. What shape are sugar grains? Could you tell them apart without tasting?' },
+  { emoji:'💎', title:'Grow salt crystals', tag:'Time-lapse', name:'salt-crystals',
+    need:'Warm water, salt, a teaspoon, a dark plate or black paper.',
+    steps:['Stir salt into a little warm water until no more will dissolve.','Put one drop on the dark plate under the microscope.','Start a time-lapse every 30 seconds. Leave it for about an hour.','Press Make video to watch the crystals grow.'],
+    q:'Where do the first crystals appear: in the middle of the drop or at the edge? Why do you think that is?' },
+  { emoji:'💇', title:'Hair detective', tag:'Measuring', name:'hair',
+    need:'One hair from each person in the family. A pet hair too, if you have a pet.',
+    steps:['Calibrate with a ruler first (📏 button).','Put a hair flat under the microscope and focus.','Press 📐 Measure and click on one edge of the hair, then the other.','Write down the width, then try the next hair.'],
+    q:'Whose hair is thickest? Most human hairs are between 0.05 and 0.1 mm wide. How do yours compare?' },
+  { emoji:'📱', title:'Screen pixels', tag:'Easy', name:'screen-pixels',
+    need:'A phone or tablet with its screen on.',
+    steps:['Show a plain white picture on the phone.','Put the microscope right on the screen and focus.','Now show red, then green, then blue. Snap each one.'],
+    q:'White is made of three colours. Which three? How does the screen make yellow?' },
+  { emoji:'📰', title:'Secret printing dots', tag:'Easy', name:'print-dots',
+    need:'A cereal box, a magazine or a comic.',
+    steps:['Find a colourful picture and look at a skin colour or a sky.','Snap it.','Look at black writing too.'],
+    q:'Printers only use four inks: cyan, magenta, yellow and black. Can you find all four as little dots?' },
+  { emoji:'💷', title:'Money secrets', tag:'Detective', name:'banknote',
+    need:'A banknote and a coin.',
+    steps:['Look along the edges and inside the pictures on the note.','Look for very tiny writing (microprint).','Look at the date on the coin.'],
+    q:'Can you find writing too small to read with your eyes? Why do you think banks print it?' },
+  { emoji:'🧦', title:'Fabric weave', tag:'Compare', name:'fabric',
+    need:'A T-shirt, jeans, a towel, a wool jumper.',
+    steps:['Snap each fabric with the same name plus the fabric type.','Compare how the threads cross.'],
+    q:'Which fabric has loops? Which has threads that go over-and-under like a basket?' },
+  { emoji:'🍃', title:'Leaf top and bottom', tag:'Nature', name:'leaf',
+    need:'A fresh leaf and a flower petal.',
+    steps:['Look at the top of the leaf, then turn it over.','Look for veins and tiny hairs.','Try a petal. Look for colour in little dots or cells.'],
+    q:'Are the two sides of the leaf the same? Which side has more hairs?' },
+  { emoji:'🧊', title:'Melting ice', tag:'Time-lapse', name:'melting-ice',
+    need:'A small piece of ice or frost from the freezer, a dark plate.',
+    steps:['Put the ice on the plate under the microscope and focus.','Start a time-lapse every 5 seconds.','Stop when it is all water, then make a video.'],
+    q:'Do the edges melt first, or does it melt all over at once? Can you see trapped air bubbles?' },
+  { emoji:'🍬', title:'Sugar disappears', tag:'Time-lapse', name:'sugar-dissolving',
+    need:'A few sugar grains, a drop of water, a dark plate.',
+    steps:['Put a few grains of sugar under the microscope and focus.','Start a time-lapse every 2 seconds.','Carefully add one drop of water next to the grains.'],
+    q:'Where does the sugar go? Does warm water make it faster? Try it and compare the two videos.' },
+  { emoji:'🐜', title:'Bug parts', tag:'Nature', name:'bug',
+    need:'A dead fly, ant or beetle from a windowsill. Never hurt a live one.',
+    steps:['Look at the eyes, then the legs, then a wing.','Snap each part.'],
+    q:'Fly eyes are made of hundreds of tiny lenses. Can you see them? What is on the end of a leg?' },
+  { emoji:'🖐', title:'Fingerprints', tag:'Detective', name:'fingerprint',
+    need:'Clean fingers. A pencil and sticky tape for the bonus.',
+    steps:['Look at the tip of your finger directly.','Bonus: rub pencil on paper, press your finger on it, then lift the print with tape and stick it on white paper.'],
+    q:'Do you have loops, whorls (circles) or arches? Is everyone in the family the same?' },
+  { emoji:'🏖', title:'Sand and soil', tag:'Compare', name:'sand',
+    need:'Sand or soil from different places, a white plate.',
+    steps:['Spread a tiny bit of each thinly on the plate.','Snap each one and name it after the place.'],
+    q:'Are the grains round or sharp? Can you find tiny shells or different colours of rock?' },
+  { emoji:'✏️', title:'Pencil vs pen', tag:'Compare', name:'pencil-vs-pen',
+    need:'A pencil, a felt-tip pen, a ballpoint pen, paper.',
+    steps:['Draw a line with each one.','Snap each line.'],
+    q:'Which line sits on top of the paper and which soaks in? Why does pencil look shiny?' },
+  { emoji:'🍞', title:'Mould garden', tag:'Days long', name:'mould',
+    need:'A slice of bread in a sealed clear food bag. Keep it shut, do not smell or touch the mould.',
+    steps:['Wipe the bread on a surface, put it in the bag and seal it.','Each day, snap it through the bag with the same name.','After a week, compare the photos.'],
+    q:'What colours does the mould grow? Does it look like tiny trees up close? Throw it away still sealed.' },
+];
+function renderExperiments() {
+  const box = $('experiments');
+  EXPERIMENTS.forEach((x, i) => {
+    const c = document.createElement('div');
+    c.className = 'card exp';
+    c.innerHTML = `<div class="emoji"></div><div class="title"></div><div class="tag"></div>`;
+    c.querySelector('.emoji').textContent = x.emoji;
+    c.querySelector('.title').textContent = x.title;
+    c.querySelector('.tag').textContent = x.tag;
+    c.onclick = () => showExperiment(i);
+    box.append(c);
+  });
+}
+function showExperiment(i) {
+  const x = EXPERIMENTS[i];
+  document.querySelectorAll('.exp').forEach((c, j) => c.classList.toggle('picked', j === i));
+  const d = $('expDetail');
+  d.innerHTML = `<h3></h3><div><b>You need:</b> <span class="need"></span></div><ol></ol><div class="q"><b>Think about it:</b> <span class="qq"></span></div>
+    <div style="margin-top:12px"><button id="expUse">✅ Let's do it (sets the photo name)</button></div>`;
+  d.querySelector('h3').textContent = `${x.emoji} ${x.title}`;
+  d.querySelector('.need').textContent = x.need;
+  d.querySelector('.qq').textContent = x.q;
+  const ol = d.querySelector('ol');
+  x.steps.forEach(s => { const li = document.createElement('li'); li.textContent = s; ol.append(li); });
+  d.style.display = 'block';
+  $('expUse').onclick = () => { $('name').value = x.name; $('stage').scrollIntoView({ behavior: 'smooth' }); };
+  d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+$('surprise').onclick = e => { e.preventDefault(); $('expSection').open = true; showExperiment(Math.floor(Math.random() * EXPERIMENTS.length)); };
+
+/* ================= Storage (IndexedDB keeps every photo in this browser) ================= */
+let db;
+function openDb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('microscope-lab', 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore('photos', { keyPath: 'id' }); r.result.createObjectStore('settings'); };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+function idb(store, mode, op) {
+  return new Promise((res, rej) => {
+    const t = db.transaction(store, mode);
+    const r = op(t.objectStore(store));
+    t.oncomplete = () => res(r.result);
+    t.onerror = () => rej(t.error);
+  });
+}
+const allPhotos = () => idb('photos', 'readonly', s => s.getAll());
+const putPhoto = p => idb('photos', 'readwrite', s => s.put(p));
+const delPhoto = id => idb('photos', 'readwrite', s => s.delete(id));
+
+/* ================= Save folder (Chrome/Edge: real files on disk) ================= */
+let dir = null;
+const canPickFolder = 'showDirectoryPicker' in window;
+async function folderOk(ask) {
+  if (!dir) return false;
+  const opts = { mode: 'readwrite' };
+  if (await dir.queryPermission(opts) === 'granted') return true;
+  if (ask) { try { return await dir.requestPermission(opts) === 'granted'; } catch { return false; } }
+  return false;
+}
+async function saveToFolder(filename, blob, sub) {
+  if (!await folderOk(false)) return false;
+  try {
+    let d = dir;
+    if (sub) d = await dir.getDirectoryHandle(sub, { create: true });
+    const w = await (await d.getFileHandle(filename, { create: true })).createWritable();
+    await w.write(blob);
+    await w.close();
+    return true;
+  } catch (e) { console.warn('Folder save failed', e); return false; }
+}
+async function showFolder() {
+  if (!canPickFolder) { $('folderBtn').hidden = true; $('folderName').textContent = 'Photos are kept in this browser. Use ⬇ Download to save files.'; return; }
+  if (!dir) { $('folderName').textContent = 'Photos are kept in this browser only.'; return; }
+  const ok = await folderOk(false);
+  $('folderName').textContent = ok ? `Saving to “${dir.name}”` : `Click Snap to resume saving to “${dir.name}”`;
+}
+$('folderBtn').onclick = async () => {
+  try {
+    dir = await window.showDirectoryPicker({ id: 'microscope', mode: 'readwrite', startIn: 'pictures' });
+    await idb('settings', 'readwrite', s => s.put(dir, 'dir'));
+  } catch { /* user cancelled */ }
+  showFolder();
+};
+
+/* ================= Camera ================= */
+let stream = null;
+let userPicked = !!localStorage.getItem('camera');
+async function startCamera(deviceId) {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  const v = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+  if (deviceId) v.deviceId = { exact: deviceId };
+  stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: false });
+  video.srcObject = stream;
+  $('msg').textContent = '';
+  await listCameras();
+}
+function currentCamId() { return stream?.getVideoTracks()[0]?.getSettings().deviceId; }
+async function listCameras() {
+  const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  const sel = $('camera');
+  sel.innerHTML = '';
+  cams.forEach((c, i) => sel.add(new Option(c.label || `Camera ${i + 1}`, c.deviceId)));
+  sel.value = currentCamId() || '';
+  return cams;
+}
+async function pickMicroscope() {
+  const cams = await listCameras();
+  const scope = cams.find(c => c.label && !BUILT_IN.test(c.label));
+  if (scope && scope.deviceId !== currentCamId()) await startCamera(scope.deviceId);
+}
+$('camera').onchange = async e => {
+  userPicked = true;
+  localStorage.setItem('camera', e.target.value);
+  try { await startCamera(e.target.value); } catch (err) { $('msg').textContent = 'Could not open that camera: ' + err.message; }
+};
+navigator.mediaDevices.addEventListener('devicechange', async () => {
+  const live = stream?.getVideoTracks()[0];
+  const onBuiltIn = live && BUILT_IN.test(live.label);
+  if (!live || live.readyState === 'ended' || (onBuiltIn && !userPicked)) {
+    try { await startCamera(); await pickMicroscope(); } catch { $('msg').textContent = 'Microscope unplugged. Plug it back in.'; }
+  } else listCameras();
+});
+async function initCamera() {
+  const saved = localStorage.getItem('camera');
+  try { await startCamera(saved); }
+  catch {
+    localStorage.removeItem('camera'); userPicked = false;
+    try { await startCamera(); }
+    catch (err) { $('msg').textContent = 'No camera allowed. Click the camera icon in the address bar, allow it, then reload.\n' + err.message; return; }
+  }
+  if (!userPicked) await pickMicroscope();
+}
+video.addEventListener('loadedmetadata', () => { drawOverlay(); updateCalInfo(); });
+
+/* ================= Calibration, measuring, scale bar ================= */
+// cal = { pxPerMm, date }  — pixels of the camera image per real millimetre.
+let cal = JSON.parse(localStorage.getItem('calibration') || 'null');
+let tool = null;          // null | 'cal' | 'measure'
+let pts = [];             // points clicked, in camera-image pixels
+let lines = [];           // finished measurements [{a, b}]
+const SCREEN_MM = 290;    // width of a 13-inch MacBook Air screen; 15-inch is about 330
+
+function contentRect() {
+  const W = $('stage').clientWidth, H = $('stage').clientHeight;
+  const vw = video.videoWidth || 1920, vh = video.videoHeight || 1080;
+  const s = Math.min(W / vw, H / vh);
+  return { x: (W - vw * s) / 2, y: (H - vh * s) / 2, s, W, H };
+}
+const toScreen = p => { const r = contentRect(); return { x: r.x + p.x * r.s, y: r.y + p.y * r.s }; };
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+function fmtLen(mm) {
+  if (mm < 1) return `${Math.round(mm * 1000)} µm (${mm.toFixed(3)} mm)`;
+  return `${mm.toFixed(mm < 10 ? 2 : 1)} mm`;
+}
+function niceBar(pxPerMm, imgWidth) {
+  const target = imgWidth * 0.2 / pxPerMm;   // aim for a bar about 1/5 of the picture wide
+  const steps = [0.01, 0.02, 0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20];
+  return steps.reduce((best, s) => Math.abs(s - target) < Math.abs(best - target) ? s : best, steps[0]);
+}
+function drawScaleBar(g, imgW, imgH, k) {
+  // k = how many drawing units per camera pixel
+  const mm = niceBar(cal.pxPerMm, imgW);
+  const len = mm * cal.pxPerMm * k;
+  const m = 24 * (k < 1 ? 1 : k), x1 = imgW * k - m, x0 = x1 - len, y = imgH * k - m;
+  const label = mm < 1 ? `${Math.round(mm * 1000)} µm` : `${mm} mm`;
+  const fs = Math.max(14, imgW * k / 55);
+  g.save();
+  g.fillStyle = 'rgba(0,0,0,.55)';
+  g.fillRect(x0 - 12, y - fs - 18, len + 24, fs + 30);
+  g.fillStyle = '#fff';
+  g.fillRect(x0, y - 2, len, Math.max(4, fs / 4));
+  g.font = `600 ${fs}px system-ui, sans-serif`;
+  g.textAlign = 'center';
+  g.fillText(label, x0 + len / 2, y - 8);
+  g.restore();
+}
+
+function drawOverlay() {
+  const c = $('overlay'), dpr = devicePixelRatio || 1, r = contentRect();
+  c.width = r.W * dpr; c.height = r.H * dpr;
+  const g = c.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, r.W, r.H);
+  const dot = p => { const s = toScreen(p); g.beginPath(); g.arc(s.x, s.y, 6, 0, 7); g.fill(); g.stroke(); };
+  const seg = (a, b, color, label) => {
+    const A = toScreen(a), B = toScreen(b);
+    g.strokeStyle = color; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); g.stroke();
+    g.fillStyle = color; g.strokeStyle = '#000'; g.lineWidth = 1.5; dot(a); dot(b);
+    if (label) {
+      g.font = '600 16px system-ui, sans-serif';
+      const w = g.measureText(label).width, mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2 - 14;
+      g.fillStyle = 'rgba(0,0,0,.7)'; g.fillRect(mx - w / 2 - 6, my - 15, w + 12, 22);
+      g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(label, mx, my + 1);
+    }
+  };
+  for (const l of lines) seg(l.a, l.b, '#ffb627', cal ? fmtLen(dist(l.a, l.b) / cal.pxPerMm) : '');
+  const color = tool === 'cal' ? '#5aa9ff' : '#ffb627';
+  if (pts.length === 1) { g.fillStyle = color; g.strokeStyle = '#000'; g.lineWidth = 1.5; dot(pts[0]); }
+  if (pts.length === 2) seg(pts[0], pts[1], color, tool === 'cal' ? `${Math.round(dist(pts[0], pts[1]))} px` : '');
+  if (cal && $('scaleChk').checked && video.videoWidth) {
+    g.save(); g.translate(r.x, r.y);
+    drawScaleBar(g, video.videoWidth, video.videoHeight, r.s);
+    g.restore();
+  }
+}
+new ResizeObserver(drawOverlay).observe($('stage'));
+$('scaleChk').onchange = drawOverlay;
+
+function setTool(t) {
+  tool = t; pts = [];
+  $('calBtn').classList.toggle('on', t === 'cal');
+  $('measureBtn').classList.toggle('on', t === 'measure');
+  $('overlay').classList.toggle('clickable', !!t);
+  $('calBox').style.display = 'none';
+  if (t !== 'measure') lines = [];
+  if (t === 'cal') $('toolInfo').textContent = 'Put a ruler under the microscope and focus on the mm marks. Click on one line, then on another line.';
+  else if (t === 'measure') $('toolInfo').textContent = 'Click on one edge, then on the other edge. Press Esc to clear.';
+  else updateCalInfo();
+  drawOverlay();
+}
+$('calBtn').onclick = () => setTool(tool === 'cal' ? null : 'cal');
+$('measureBtn').onclick = () => {
+  if (!cal) { $('toolInfo').textContent = 'Calibrate with a ruler first, so the page knows how big a millimetre is.'; return; }
+  setTool(tool === 'measure' ? null : 'measure');
+};
+$('overlay').addEventListener('click', e => {
+  const r = contentRect();
+  const p = { x: (e.offsetX - r.x) / r.s, y: (e.offsetY - r.y) / r.s };
+  if (p.x < 0 || p.y < 0 || p.x > video.videoWidth || p.y > video.videoHeight) return;
+  if (pts.length === 2) pts = [];
+  pts.push(p);
+  if (pts.length === 2 && tool === 'cal') {
+    $('calBox').style.display = 'flex';
+    $('toolInfo').textContent = 'Now type how many millimetres apart the two points are, then press Save.';
+    $('calMm').focus(); $('calMm').select();
+  }
+  if (pts.length === 2 && tool === 'measure') {
+    lines.push({ a: pts[0], b: pts[1] });
+    $('toolInfo').textContent = `That is ${fmtLen(dist(pts[0], pts[1]) / cal.pxPerMm)}. Click two more points to measure again.`;
+    pts = [];
+  }
+  drawOverlay();
+});
+$('calSave').onclick = () => {
+  const mm = Number($('calMm').value);
+  if (!(mm > 0) || pts.length < 2) return;
+  cal = { pxPerMm: dist(pts[0], pts[1]) / mm, date: Date.now() };
+  localStorage.setItem('calibration', JSON.stringify(cal));
+  setTool(null);
+};
+$('calMm').addEventListener('keydown', e => { if (e.key === 'Enter') $('calSave').click(); });
+$('calCancel').onclick = () => setTool(null);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && tool) { lines = []; pts = []; drawOverlay(); if (tool === 'cal') setTool(null); } });
+
+function updateCalInfo() {
+  if (tool) return;
+  if (!cal) { $('toolInfo').textContent = 'Not calibrated yet. Calibrate with a ruler to measure things and see the magnification.'; return; }
+  const vw = video.videoWidth || 1920;
+  const fov = vw / cal.pxPerMm;
+  const full = cal.pxPerMm * SCREEN_MM / vw;
+  const r = contentRect();
+  const now = full * (r.W ? (vw * r.s) / (window.screen.width || r.W) : 1);
+  $('toolInfo').textContent =
+    `1 mm = ${Math.round(cal.pxPerMm)} pixels · the picture shows ${fov.toFixed(1)} mm side to side · ` +
+    `on this screen things look about ${Math.round(now)}× bigger (about ${Math.round(full)}× full screen). ` +
+    `If you change the zoom wheel, calibrate again.`;
+}
+window.addEventListener('resize', updateCalInfo);
+
+/* ================= Focus helper ================= */
+// Sharpness = how much neighbouring pixels differ (variance of the Laplacian) in the middle of the picture.
+let focusOn = false, focusPeak = 0, focusTimer = null, focusSmooth = 0, focusLow = 0;
+const fc = document.createElement('canvas'); fc.width = 320; fc.height = 180;
+const fg = fc.getContext('2d', { willReadFrequently: true });
+function sharpness() {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw) return 0;
+  fg.drawImage(video, vw * 0.25, vh * 0.25, vw * 0.5, vh * 0.5, 0, 0, 320, 180);
+  const d = fg.getImageData(0, 0, 320, 180).data, W = 320, H = 180;
+  const gray = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) gray[i] = d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114;
+  let sum = 0, sum2 = 0, n = 0;
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const i = y * W + x;
+    const l = 4 * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - W] - gray[i + W];
+    sum += l; sum2 += l * l; n++;
+  }
+  const mean = sum / n;
+  return sum2 / n - mean * mean;
+}
+function focusTick() {
+  const s = sharpness();
+  focusSmooth = focusSmooth ? focusSmooth * 0.5 + s * 0.5 : s;
+  focusPeak = Math.max(focusPeak * 0.998, focusSmooth);   // the peak slowly fades, so a new subject can win
+  focusLow = focusLow ? Math.min(focusLow, focusSmooth) : focusSmooth;
+  const frac = focusPeak ? focusSmooth / focusPeak : 0;
+  $('focusFill').style.width = `${Math.round(frac * 100)}%`;
+  if (focusPeak < focusLow * 1.3) {   // not enough change seen yet to know where "sharp" is
+    $('focusFill').style.background = 'var(--blue)';
+    $('focusText').textContent = 'Turn the wheel slowly both ways';
+    return;
+  }
+  $('focusFill').style.background = frac > 0.92 ? 'var(--go)' : frac > 0.7 ? 'var(--accent)' : 'var(--stop)';
+  $('focusText').textContent = frac > 0.92 ? '✔ Sharp! Snap now' : frac > 0.7 ? 'Nearly… go slowly' : 'Blurry: turn the wheel';
+}
+$('focusBtn').onclick = () => {
+  focusOn = !focusOn;
+  $('focusBtn').classList.toggle('on', focusOn);
+  $('focusMeter').style.display = focusOn ? 'block' : 'none';
+  clearInterval(focusTimer);
+  focusPeak = 0; focusSmooth = 0; focusLow = 0;
+  if (focusOn) focusTimer = setInterval(focusTick, 120);
+};
+
+/* ================= Taking a photo ================= */
+function grabFrame(withScale = true) {
+  if (!video.videoWidth) return Promise.resolve(null);
+  const c = document.createElement('canvas');
+  c.width = video.videoWidth; c.height = video.videoHeight;
+  const g = c.getContext('2d');
+  g.drawImage(video, 0, 0);
+  if (withScale && cal && $('scaleChk').checked) drawScaleBar(g, c.width, c.height, 1);
+  return new Promise(r => c.toBlob(r, 'image/jpeg', 0.92));
+}
+function flash() { const f = $('flash'); f.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => f.classList.remove('on'))); }
+
+async function snap() {
+  await folderOk(true);          // a click or key press may re-grant folder access
+  const blob = await grabFrame();
+  if (!blob) return;
+  flash();
+  const time = Date.now();
+  const name = $('name').value.trim();
+  await putPhoto({ id: newId(), time, name, blob, session: null });
+  await saveToFolder(`${stamp(time)}_${slug(name) || 'photo'}.jpg`, blob);
+  showFolder();
+  renderGallery();
+}
+$('snap').onclick = snap;
+document.addEventListener('keydown', e => {
+  if (e.code !== 'Space' || e.repeat || $('viewer').open) return;
+  if (['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'SUMMARY'].includes(document.activeElement.tagName)) return;
+  e.preventDefault();
+  snap();
+});
+
+/* ================= Time-lapse ================= */
+let tl = null;      // { id, name, folder, every, count, next }
+let wakeLock = null;
+// A worker timer keeps ticking when the tab is in the background.
+let worker = null;
+try { worker = new Worker(URL.createObjectURL(new Blob(['let t;onmessage=e=>{clearInterval(t);if(e.data)t=setInterval(()=>postMessage(0),e.data)}']))); }
+catch { worker = null; }
+let fallbackTimer = null;
+function setTicker(ms) {
+  if (worker) worker.postMessage(ms);
+  clearInterval(fallbackTimer);
+  if (!worker && ms) fallbackTimer = setInterval(tick, ms);
+}
+if (worker) { worker.onmessage = tick; worker.onerror = () => { worker = null; if (tl) setTicker(tl.every * 1000); }; }
+
+async function tick() {
+  if (!tl) return;
+  tl.next = Date.now() + tl.every * 1000;
+  const blob = await grabFrame();
+  if (!blob) return;
+  tl.count++;
+  const time = Date.now();
+  await putPhoto({ id: newId(), time, name: tl.name, blob, session: tl.id, every: tl.every, frame: tl.count });
+  await saveToFolder(`frame-${String(tl.count).padStart(4, '0')}.jpg`, blob, tl.folder);
+  if (tl.count % 5 === 1) renderSessions();
+}
+async function keepAwake() {
+  try { if (tl && 'wakeLock' in navigator && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+}
+document.addEventListener('visibilitychange', keepAwake);
+
+async function startTimelapse() {
+  const every = Math.max(1, Number($('every').value) || 10) * Number($('unit').value);
+  await folderOk(true);
+  const start = Date.now();
+  const name = $('name').value.trim();
+  tl = { id: 'tl-' + newId(), name, every, count: 0, folder: `timelapse_${stamp(start)}_${slug(name) || 'untitled'}` };
+  $('tlBtn').textContent = '■ Stop'; $('tlBtn').classList.add('running');
+  $('every').disabled = $('unit').disabled = true;
+  setTicker(every * 1000);
+  keepAwake();
+  await tick();
+}
+function stopTimelapse() {
+  setTicker(0);
+  tl = null;
+  wakeLock?.release().catch(() => {}); wakeLock = null;
+  $('tlBtn').textContent = '▶ Start'; $('tlBtn').classList.remove('running');
+  $('every').disabled = $('unit').disabled = false;
+  $('tlBadge').style.display = 'none';
+  renderSessions();
+}
+$('tlBtn').onclick = () => tl ? stopTimelapse() : startTimelapse();
+window.addEventListener('beforeunload', e => { if (tl) { e.preventDefault(); e.returnValue = ''; } });
+setInterval(() => {
+  if (!tl) return;
+  const left = Math.max(0, Math.ceil((tl.next - Date.now()) / 1000));
+  $('tlBadge').style.display = 'block';
+  $('tlBadge').textContent = `● Time-lapse: ${tl.count} frame${tl.count === 1 ? '' : 's'} · next in ${left}s`;
+}, 250);
+
+/* ================= Turning frames into a video ================= */
+async function makeVideo(frames, fps, onProgress) {
+  const first = await createImageBitmap(frames[0].blob);
+  const c = document.createElement('canvas');
+  c.width = first.width; c.height = first.height; first.close();
+  const g = c.getContext('2d');
+  const mime = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m));
+  const out = c.captureStream(0);
+  const track = out.getVideoTracks()[0];
+  const rec = new MediaRecorder(out, { mimeType: mime, videoBitsPerSecond: 10e6 });
+  const chunks = [];
+  rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+  const stopped = new Promise(r => rec.onstop = r);
+  rec.start();
+  for (let i = 0; i < frames.length; i++) {
+    const bm = await createImageBitmap(frames[i].blob);
+    g.drawImage(bm, 0, 0, c.width, c.height); bm.close();
+    track.requestFrame();
+    onProgress(i + 1, frames.length);
+    await sleep(1000 / fps);
+  }
+  await sleep(1000 / fps);           // let the last frame show for its full time
+  rec.stop();
+  await stopped;
+  const type = mime.split(';')[0];
+  return { blob: new Blob(chunks, { type }), ext: type === 'video/mp4' ? 'mp4' : 'webm' };
+}
+
+/* ================= Gallery ================= */
+let urls = [];
+function thumb(blob) { const u = URL.createObjectURL(blob); urls.push(u); return u; }
+function download(blob, filename) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = filename; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+let photosCache = [];
+async function refresh() { photosCache = await allPhotos(); }
+
+async function renderGallery() {
+  await refresh();
+  urls.forEach(URL.revokeObjectURL); urls = [];
+  const g = $('gallery');
+  const list = photosCache.filter(p => !p.session).sort((a, b) => b.time - a.time);
+  g.innerHTML = list.length ? '' : '<p class="empty">No photos yet. Press Snap or the space bar.</p>';
+  for (const p of list) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `<img alt=""><div class="meta"><div class="title"></div><div class="hint"></div></div>`;
+    card.querySelector('img').src = thumb(p.blob);
+    card.querySelector('img').onclick = () => openViewer(p);
+    card.querySelector('.title').textContent = p.name || 'Untitled';
+    card.querySelector('.hint').textContent = new Date(p.time).toLocaleString();
+    g.append(card);
+  }
+  renderSessions(false);
+}
+
+async function renderSessions(reload = true) {
+  if (reload) await refresh();
+  const groups = {};
+  for (const p of photosCache) if (p.session) (groups[p.session] ??= []).push(p);
+  const box = $('sessions');
+  const ids = Object.keys(groups).sort((a, b) => groups[b][0].time - groups[a][0].time);
+  box.innerHTML = ids.length ? '' : '<p class="empty">No time-lapses yet. Set how often, then press Start.</p>';
+  for (const id of ids) {
+    const frames = groups[id].sort((a, b) => a.time - b.time);
+    const f0 = frames[0], last = frames[frames.length - 1];
+    const running = tl && tl.id === id;
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `<img alt=""><div class="meta"><div class="title"></div><div class="hint"></div>
+      <div class="row">
+        <select class="fps" title="Speed of the video">
+          <option value="5">5 fps (slow)</option><option value="10" selected>10 fps</option><option value="24">24 fps (fast)</option>
+        </select>
+        <button class="vid">🎬 Make video</button>
+        <button class="del">🗑</button>
+      </div></div>`;
+    card.querySelector('img').src = thumb(last.blob);
+    card.querySelector('img').onclick = () => openViewer(last);
+    card.querySelector('.title').textContent = (f0.name || 'Untitled') + (running ? ' (recording)' : '');
+    const mins = Math.round((last.time - f0.time) / 60000);
+    card.querySelector('.hint').textContent = `${frames.length} frames · every ${f0.every >= 60 ? f0.every / 60 + ' min' : f0.every + ' s'} · ${mins} min · ${new Date(f0.time).toLocaleDateString()}`;
+    const vid = card.querySelector('.vid');
+    vid.disabled = running || frames.length < 2;
+    vid.onclick = async () => {
+      vid.disabled = true;
+      try {
+        const fps = Number(card.querySelector('.fps').value);
+        const { blob, ext } = await makeVideo(frames, fps, (i, n) => vid.textContent = `Making… ${i}/${n}`);
+        const filename = `timelapse_${stamp(f0.time)}_${slug(f0.name) || 'untitled'}.${ext}`;
+        if (!await saveToFolder(filename, blob)) download(blob, filename);
+        vid.textContent = '✅ Video saved';
+      } catch (e) { vid.textContent = '⚠ Failed'; console.error(e); }
+      setTimeout(() => { vid.textContent = '🎬 Make video'; vid.disabled = false; }, 3000);
+    };
+    const del = card.querySelector('.del');
+    del.disabled = running;
+    del.onclick = async () => {
+      if (!confirm(`Delete this time-lapse (${frames.length} frames) from the browser? Files in your save folder are kept.`)) return;
+      for (const f of frames) await delPhoto(f.id);
+      renderGallery();
+    };
+    box.append(card);
+  }
+}
+
+/* ================= Import photos from the microscope's memory card ================= */
+// In USB mode the microscope shows up as a drive (often with a DCIM folder). The page can only read it after you pick it.
+const IMAGE_EXT = /\.(jpe?g|png|bmp|gif|webp)$/i;
+async function* walk(d, path = '') {
+  for await (const [name, h] of d.entries()) {
+    if (name.startsWith('.')) continue;
+    if (h.kind === 'directory') yield* walk(h, `${path}${name}/`);
+    else if (IMAGE_EXT.test(name)) yield { file: await h.getFile(), path: path + name };
+  }
+}
+async function importFiles(items) {
+  const done = new Set(photosCache.map(p => p.importKey).filter(Boolean));
+  let added = 0, skipped = 0;
+  for (const { file, path } of items) {
+    const importKey = `${path}|${file.size}|${file.lastModified}`;
+    if (done.has(importKey)) { skipped++; continue; }
+    done.add(importKey);
+    const name = $('name').value.trim() || file.name.replace(/\.[^.]+$/, '');
+    const time = file.lastModified || Date.now();
+    await putPhoto({ id: newId(), time, name, blob: file, session: null, importKey });
+    await saveToFolder(`${stamp(time)}_${slug(name) || 'imported'}${file.name.match(/\.[^.]+$/)[0].toLowerCase()}`, file);
+    added++;
+    $('toolInfo').textContent = `Importing… ${added} photos`;
+  }
+  $('toolInfo').textContent = added || skipped
+    ? `Imported ${added} new photo${added === 1 ? '' : 's'}${skipped ? `, skipped ${skipped} already imported` : ''}.`
+    : 'No photos found there. Look for a DCIM folder on the microscope drive.';
+  renderGallery();
+}
+$('importBtn').onclick = async () => {
+  await folderOk(true);
+  if (!('showDirectoryPicker' in window)) { $('importInput').click(); return; }
+  let d;
+  try { d = await window.showDirectoryPicker({ id: 'microscope-card', mode: 'read' }); } catch { return; }
+  $('toolInfo').textContent = 'Looking for photos…';
+  const items = [];
+  try { for await (const it of walk(d)) items.push(it); }
+  catch (e) { $('toolInfo').textContent = 'Could not read that folder: ' + e.message; return; }
+  await importFiles(items);
+};
+$('importInput').onchange = async e => {
+  await importFiles([...e.target.files].map(file => ({ file, path: file.name })));
+  e.target.value = '';
+};
+
+/* ================= Big photo viewer ================= */
+let viewing = null, viewUrl = null;
+function openViewer(p) {
+  viewing = p;
+  if (viewUrl) URL.revokeObjectURL(viewUrl);
+  $('viewImg').src = viewUrl = URL.createObjectURL(p.blob);
+  $('viewName').value = p.name || '';
+  $('viewName').disabled = $('viewDelete').disabled = !!p.session;
+  $('viewTime').textContent = new Date(p.time).toLocaleString();
+  $('viewer').showModal();
+}
+$('viewName').onchange = async () => { viewing.name = $('viewName').value.trim(); await putPhoto(viewing); renderGallery(); };
+$('viewDownload').onclick = () => download(viewing.blob, `${stamp(viewing.time)}_${slug(viewing.name) || 'photo'}.jpg`);
+$('viewDelete').onclick = async () => {
+  if (!confirm('Delete this photo from the browser? A copy in your save folder is kept.')) return;
+  await delPhoto(viewing.id);
+  $('viewer').close();
+  renderGallery();
+};
+$('viewClose').onclick = () => $('viewer').close();
+
+/* ================= Start ================= */
+(async () => {
+  renderExperiments();
+  updateCalInfo();
+  db = await openDb();
+  if (canPickFolder) dir = await idb('settings', 'readonly', s => s.get('dir')) || null;
+  showFolder();
+  renderGallery();
+  await initCamera();
+})();
+</script>
+</body>
+</html>
