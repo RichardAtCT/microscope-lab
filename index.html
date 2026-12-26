@@ -318,9 +318,36 @@ async function startCamera(deviceId) {
   if (deviceId) v.deviceId = { exact: deviceId };
   stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: false });
   video.srcObject = stream;
+  const track = stream.getVideoTracks()[0];
+  lastCamId = track.getSettings().deviceId;
+  lastFrameAt = Date.now();
+  track.onended = () => reviveCamera();
+  track.onmute = () => setTimeout(() => { if (track.muted && track.readyState === 'live') reviveCamera(); }, 3000);
   $('msg').textContent = '';
   await listCameras();
 }
+
+/* ---- Keep the camera alive: reconnect when it stops sending pictures ---- */
+let lastCamId = null, lastFrameAt = Date.now(), reviving = false;
+const frameIsFresh = () => document.visibilityState !== 'visible' || Date.now() - lastFrameAt < 2500;
+if ('requestVideoFrameCallback' in video) {
+  const onFrame = () => { lastFrameAt = Date.now(); video.requestVideoFrameCallback(onFrame); };
+  video.requestVideoFrameCallback(onFrame);
+}
+async function reviveCamera() {
+  if (reviving) return;
+  reviving = true;
+  for (let i = 1; i <= 60; i++) {
+    $('msg').textContent = `The camera stopped. Reconnecting… (try ${i})`;
+    try { await startCamera(lastCamId); reviving = false; return; } catch { await sleep(2000); }
+  }
+  $('msg').textContent = 'The microscope is not answering.\nCheck it is switched on, then unplug it and plug it back in.';
+  reviving = false;
+}
+setInterval(() => {
+  // Frames only arrive while the tab is visible, so only judge then.
+  if (stream && !reviving && document.visibilityState === 'visible' && video.readyState >= 2 && !frameIsFresh()) reviveCamera();
+}, 1000);
 function currentCamId() { return stream?.getVideoTracks()[0]?.getSettings().deviceId; }
 async function listCameras() {
   const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
@@ -590,6 +617,7 @@ if (worker) { worker.onmessage = tick; worker.onerror = () => { worker = null; i
 async function tick() {
   if (!tl) return;
   tl.next = Date.now() + tl.every * 1000;
+  if (!frameIsFresh()) return;      // the picture is frozen: skip this frame while the camera reconnects
   const blob = await grabFrame();
   if (!blob) return;
   tl.count++;
@@ -599,9 +627,14 @@ async function tick() {
   if (tl.count % 5 === 1) renderSessions();
 }
 async function keepAwake() {
-  try { if (tl && 'wakeLock' in navigator && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+  // Keep the screen (and so the Mac and the camera) awake while the page is open and visible.
+  try { if ('wakeLock' in navigator && document.visibilityState === 'visible' && !wakeLock) {
+    wakeLock = await navigator.wakeLock.request('screen');
+    wakeLock.addEventListener('release', () => { wakeLock = null; });
+  } } catch {}
 }
 document.addEventListener('visibilitychange', keepAwake);
+keepAwake();
 
 async function startTimelapse() {
   const every = Math.max(1, Number($('every').value) || 10) * Number($('unit').value);
@@ -618,7 +651,6 @@ async function startTimelapse() {
 function stopTimelapse() {
   setTicker(0);
   tl = null;
-  wakeLock?.release().catch(() => {}); wakeLock = null;
   $('tlBtn').textContent = '▶ Start'; $('tlBtn').classList.remove('running');
   $('every').disabled = $('unit').disabled = false;
   $('tlBadge').style.display = 'none';
