@@ -320,11 +320,33 @@ $('folderBtn').onclick = async () => {
 /* ================= Camera ================= */
 let stream = null;
 let userPicked = !!localStorage.getItem('camera');
+// Chrome sometimes holds a camera request made during page load until the page is clicked.
+// So when permission is already granted, give up after 4 s and let the caller retry.
+async function cameraGranted() {
+  try { return (await navigator.permissions.query({ name: 'camera' })).state === 'granted'; } catch { return false; }
+}
+async function openStream(constraints) {
+  const p = navigator.mediaDevices.getUserMedia(constraints);
+  if (!await cameraGranted()) return p;          // Chrome may be asking "Allow camera?": wait for the answer
+  const timeout = new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('The camera did not start'), { name: 'TimeoutError' })), 4000));
+  try { return await Promise.race([p, timeout]); }
+  catch (e) {
+    if (e.name === 'TimeoutError') {
+      // If the stalled request finishes later, use it when nothing else is running, otherwise close it.
+      p.then(s => { if (stream?.active) s.getTracks().forEach(t => t.stop()); else useStream(s); }).catch(() => {});
+    }
+    throw e;
+  }
+}
 async function startCamera(deviceId) {
   if (stream) stream.getTracks().forEach(t => t.stop());
   const v = { width: { ideal: 1920 }, height: { ideal: 1080 } };
   if (deviceId) v.deviceId = { exact: deviceId };
-  stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: false });
+  await useStream(await openStream({ video: v, audio: false }));
+}
+async function useStream(s) {
+  if (stream && stream !== s) stream.getTracks().forEach(t => t.stop());
+  stream = s;
   video.srcObject = stream;
   const track = stream.getVideoTracks()[0];
   lastCamId = track.getSettings().deviceId;
@@ -368,7 +390,11 @@ async function listCameras() {
 async function pickMicroscope() {
   const cams = await listCameras();
   const scope = cams.find(c => c.label && !BUILT_IN.test(c.label));
-  if (scope && scope.deviceId !== currentCamId()) await startCamera(scope.deviceId);
+  if (scope && scope.deviceId !== currentCamId()) {
+    const fallback = currentCamId();
+    try { await startCamera(scope.deviceId); }
+    catch { if (fallback) await startCamera(fallback).catch(() => {}); }
+  }
 }
 $('camera').onchange = async e => {
   userPicked = true;
@@ -382,15 +408,32 @@ navigator.mediaDevices.addEventListener('devicechange', async () => {
     try { await startCamera(); await pickMicroscope(); } catch { $('msg').textContent = 'Microscope unplugged. Plug it back in.'; }
   } else listCameras();
 });
-async function initCamera() {
+async function initCamera(attempt = 1) {
   const saved = localStorage.getItem('camera');
   try { await startCamera(saved); }
-  catch {
+  catch (e) {
+    if (e.name === 'TimeoutError') return attempt < 2 ? initCamera(attempt + 1) : startOnClick();
     localStorage.removeItem('camera'); userPicked = false;
     try { await startCamera(); }
-    catch (err) { $('msg').textContent = 'No camera allowed. Click the camera icon in the address bar, allow it, then reload.\n' + err.message; return; }
+    catch (err) {
+      if (err.name === 'TimeoutError') return startOnClick();
+      $('msg').textContent = 'No camera allowed. Click the camera icon in the address bar, allow it, then reload.\n' + err.message;
+      return;
+    }
   }
   if (!userPicked) await pickMicroscope();
+}
+function startOnClick() {
+  if (stream?.active) return;            // a late answer already started the camera
+  $('msg').textContent = '👆 Click anywhere to start the camera';
+  const events = ['pointerdown', 'keydown', 'focus'];
+  const go = () => {
+    events.forEach(ev => window.removeEventListener(ev, go));
+    if (stream?.active) return;
+    $('msg').textContent = 'Starting the microscope…';
+    initCamera();
+  };
+  events.forEach(ev => window.addEventListener(ev, go));
 }
 video.addEventListener('loadedmetadata', () => { drawOverlay(); updateCalInfo(); });
 
