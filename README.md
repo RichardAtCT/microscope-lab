@@ -14,6 +14,7 @@ Plug in a USB microscope, open the page in Chrome or Edge, and allow the camera.
 - **Experiment ideas.** 15 experiment cards with steps and a question to think about.
 - **Focus helper.** A live sharpness meter that shows when the picture is sharpest.
 - **Calibrate and measure.** Click two millimetre marks on a ruler. Then measure things in mm or µm, see the magnification, and add a scale bar to photos.
+- **Picture controls.** Brightness and warmth sliders, and an Auto colour button that removes a colour cast.
 - **Import.** Switch the microscope to USB mode and import the photos from its memory card.
 - **Save folder.** Optionally save every photo and video as files in a folder you choose.
 
